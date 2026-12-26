@@ -1,0 +1,10 @@
+build/
+out/
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+.vs/
+.vscode/
+.DS_Store
