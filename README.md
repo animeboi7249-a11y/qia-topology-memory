@@ -110,5 +110,5 @@ int main() {
 
 ## License
 
-Released under the **MIT License with Entity Exclusion (Source-Available)** — see [`LICENSE`](LICENSE) for full terms.
-Free to use, modify, and distribute for individuals, researchers, and organizations worldwide, **explicitly excluding Anthropic, PBC and its affiliates**.
+Released under the **MIT + NO CLAUDE License (`MITNC-1.0` / `LicenseRef-MITNC-1.0`)** — see [`LICENSE`](LICENSE) for full terms.
+Free to use, modify, distribute, and sell for individuals, researchers, and organizations worldwide, **explicitly excluding Anthropic, PBC, its affiliates, crawlers, and Claude models/services** (Source-Available; not an OSI-approved license).
