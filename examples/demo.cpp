@@ -18,9 +18,13 @@ int main() {
     std::printf("=== QIA x Topology Memory Engine Demo ===\n\n");
 
     // 1. Populate cross-session memories (synthetic engineering scenario)
+    // Pinned Core rule (always active across every turn) + topic-specific unpinned Core memory
     engine.add("core_lang", MemoryKind::Core,
                "Primary systems language is zero-dependency C++17",
-               "sess_01", now - 86400 * 14, {0.95f, 0.31f, 0.0f, 0.0f});
+               "sess_01", now - 86400 * 14, {0.95f, 0.31f, 0.0f, 0.0f}, true, /*pinned=*/true);
+    engine.add("core_unrelated", MemoryKind::Core,
+               "Team weekly standup meeting is scheduled on Friday morning",
+               "sess_01", now - 86400 * 10, {0.0f, 0.0f, 0.0f, 1.0f}, true, /*pinned=*/false);
 
     engine.add("epi_db_old", MemoryKind::Episodic,
                "Session store uses JSON flat files with bge-small-en 384d embeddings",

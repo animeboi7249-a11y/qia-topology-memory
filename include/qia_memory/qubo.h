@@ -148,23 +148,73 @@ inline Result exact(const Model& m) {
     return r;
 }
 
+inline long long binom_capped(int n, int k, long long cap = 1000000LL) {
+    if (k < 0 || k > n) return 0;
+    if (k == 0 || k == n) return 1;
+    if (k > n - k) k = n - k;
+    long long res = 1;
+    for (int i = 1; i <= k; ++i) {
+        res = (res * (n - k + i)) / i;
+        if (res > cap) return cap + 1;
+    }
+    return res;
+}
+
 inline Result exact_fixed_cardinality(const Model& m, int k) {
     const int n = m.size();
     Result r;
     r.x.assign(static_cast<size_t>(n), 0);
     if (k <= 0 || n == 0) return r;
     k = std::min(k, n);
+
+    // Pre-flatten dense upper-triangular table for O(k^2) fast combination evaluation
+    std::vector<double> diag(static_cast<size_t>(n), 0.0);
+    std::vector<double> pair_q(static_cast<size_t>(n) * static_cast<size_t>(n), 0.0);
+    std::vector<int> probe(static_cast<size_t>(n), 0);
+    const double base_off = m.energy(probe);
+    for (int i = 0; i < n; ++i) {
+        diag[static_cast<size_t>(i)] = m.flip_delta(probe, i);
+    }
+    for (int i = 0; i < n; ++i) {
+        probe[static_cast<size_t>(i)] = 1;
+        for (int j = i + 1; j < n; ++j) {
+            pair_q[static_cast<size_t>(i) * static_cast<size_t>(n) + static_cast<size_t>(j)] =
+                m.flip_delta(probe, j) - diag[static_cast<size_t>(j)];
+        }
+        probe[static_cast<size_t>(i)] = 0;
+    }
+
+    std::vector<int> comb(static_cast<size_t>(k));
+    for (int i = 0; i < k; ++i) comb[static_cast<size_t>(i)] = i;
+    std::vector<int> best_comb = comb;
     double best = std::numeric_limits<double>::infinity();
-    std::vector<int> x(static_cast<size_t>(n), 0);
-    std::fill(x.end() - k, x.end(), 1);
-    do {
-        const double e = m.energy(x);
+
+    while (true) {
+        double e = base_off;
+        for (int a = 0; a < k; ++a) {
+            const int ia = comb[static_cast<size_t>(a)];
+            e += diag[static_cast<size_t>(ia)];
+            const size_t row = static_cast<size_t>(ia) * static_cast<size_t>(n);
+            for (int b = a + 1; b < k; ++b) {
+                e += pair_q[row + static_cast<size_t>(comb[static_cast<size_t>(b)])];
+            }
+        }
         ++r.evaluations;
         if (e < best) {
             best = e;
-            r.x = x;
+            best_comb = comb;
         }
-    } while (std::next_permutation(x.begin(), x.end()));
+
+        int pos = k - 1;
+        while (pos >= 0 && comb[static_cast<size_t>(pos)] == n - k + pos) --pos;
+        if (pos < 0) break;
+        ++comb[static_cast<size_t>(pos)];
+        for (int j = pos + 1; j < k; ++j) {
+            comb[static_cast<size_t>(j)] = comb[static_cast<size_t>(j - 1)] + 1;
+        }
+    }
+
+    for (int idx : best_comb) r.x[static_cast<size_t>(idx)] = 1;
     r.energy = best;
     return r;
 }
@@ -265,52 +315,54 @@ inline Result anneal_fixed_cardinality(const Model& m, int k, uint64_t seed = 42
         r.energy = m.energy(r.x);
         return r;
     }
-    // For small candidate pools (n <= 16), find the exact ground state in < 0.2 ms.
-    if (n <= 16) {
+    // Whenever C(n, k) <= 15,000 (e.g. n <= 24, k <= 4 has C(24,4) = 10,626), solve EXACTLY in ~0.04 ms!
+    if (n <= 16 || binom_capped(n, k, 15000LL) <= 15000LL) {
         return exact_fixed_cardinality(m, k);
     }
 
     std::mt19937_64 rng(seed);
     std::uniform_real_distribution<double> uni(0.0, 1.0);
-    std::uniform_int_distribution<int> pick(0, n - 1);
+
+    std::vector<int> idx(static_cast<size_t>(n));
+    std::iota(idx.begin(), idx.end(), 0);
+    std::shuffle(idx.begin(), idx.end(), rng);
 
     std::vector<int> x(static_cast<size_t>(n), 0);
-    {
-        std::vector<int> idx(static_cast<size_t>(n));
-        std::iota(idx.begin(), idx.end(), 0);
-        std::shuffle(idx.begin(), idx.end(), rng);
-        for (int i = 0; i < k; ++i) x[static_cast<size_t>(idx[static_cast<size_t>(i)])] = 1;
-    }
+    std::vector<int> ones(idx.begin(), idx.begin() + k);
+    std::vector<int> zeros(idx.begin() + k, idx.end());
+    for (int u : ones) x[static_cast<size_t>(u)] = 1;
+
+    std::uniform_int_distribution<size_t> pick_one(0, ones.size() - 1);
+    std::uniform_int_distribution<size_t> pick_zero(0, zeros.size() - 1);
+
     double e = m.energy(x);
     double best_e = e;
     std::vector<int> best_x = x;
 
     for (int s = 0; s < sweeps; ++s) {
         const double t = t0 * std::pow(t1 / t0, static_cast<double>(s) / std::max(1, sweeps - 1));
-        int a = -1, b = -1;
-        for (int tries = 0; tries < 32; ++tries) {
-            int p = pick(rng), q = pick(rng);
-            if (x[static_cast<size_t>(p)] == 0 && x[static_cast<size_t>(q)] == 1) {
-                a = p;
-                b = q;
-                break;
-            }
-        }
-        if (a < 0) continue;
+        const size_t zi = pick_zero(rng);
+        const size_t oi = pick_one(rng);
+        const int a = zeros[zi];  // 0 -> 1
+        const int b = ones[oi];   // 1 -> 0
+
+        const double da = m.flip_delta(x, a);
         x[static_cast<size_t>(a)] = 1;
-        x[static_cast<size_t>(b)] = 0;
-        const double ne = m.energy(x);
-        const double d = ne - e;
+        const double db = m.flip_delta(x, b);
+        const double d = da + db;
         ++r.evaluations;
+
         if (d <= 0.0 || uni(rng) < std::exp(-d / std::max(t, 1e-12))) {
-            e = ne;
+            x[static_cast<size_t>(b)] = 0;
+            zeros[zi] = b;
+            ones[oi] = a;
+            e += d;
             if (e < best_e) {
                 best_e = e;
                 best_x = x;
             }
         } else {
             x[static_cast<size_t>(a)] = 0;
-            x[static_cast<size_t>(b)] = 1;
         }
     }
     r.x = best_x;

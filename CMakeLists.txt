@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(qia_topology_memory VERSION 1.0.0 LANGUAGES CXX)
+project(qia_topology_memory VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,11 +17,14 @@ else()
 endif()
 
 option(QIA_MEMORY_BUILD_TESTS "Build unit tests" ON)
-option(QIA_MEMORY_BUILD_EXAMPLES "Build runnable demo" ON)
+option(QIA_MEMORY_BUILD_EXAMPLES "Build runnable demo and benchmarks" ON)
 
 if(QIA_MEMORY_BUILD_EXAMPLES)
     add_executable(qia_memory_demo examples/demo.cpp)
     target_link_libraries(qia_memory_demo PRIVATE qia_topology_memory)
+
+    add_executable(qia_memory_bench benchmarks/bench_scale.cpp)
+    target_link_libraries(qia_memory_bench PRIVATE qia_topology_memory)
 endif()
 
 if(QIA_MEMORY_BUILD_TESTS)
